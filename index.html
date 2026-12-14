@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kirana POS - Billing System</title>
+<style>
+:root{--primary:#2D5A27;--secondary:#68D391;--bg:#F8F9FA;--card:#fff;--text:#2C3E50;--muted:#666;--success:#27AE60;--warning:#F39C12;--error:#E74C3C;--border:#ddd}
+body{font-family:system-ui,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--text);margin:0;padding-bottom:70px}
+body.dark{--bg:#141824;--card:#1e2433;--text:#eee;--muted:#aaa;--border:#333}
+.wrap{max-width:1000px;margin:auto;padding:14px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 2px 8px rgba(0,0,0,.05)}
+h1{margin:6px 0} h3{margin:4px 0 12px}
+.btn{display:inline-block;padding:12px 16px;border-radius:10px;border:0;font-size:15px;font-weight:600;cursor:pointer;margin:3px;background:#eee;color:#222}
+.btn-p{background:var(--primary);color:#fff}.btn-s{background:var(--secondary);color:#123}.btn-o{background:#fff;color:var(--primary);border:2px solid var(--primary)}.btn-danger{background:var(--error);color:#fff}.btn-sm{padding:7px 10px;font-size:13px}
+body.dark .btn-o{background:transparent}
+input,select,textarea{width:100%;padding:12px;border:1px solid var(--border);border-radius:10px;font-size:15px;margin:5px 0 10px;background:#fff;color:var(--text);box-sizing:border-box}
+label{font-size:13px;color:var(--muted)}
+.bottom-nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--border);display:flex;z-index:100}
+.bottom-nav button{flex:1;background:none;border:0;padding:10px 2px;font-size:11px;font-weight:700;color:var(--muted);cursor:pointer}
+.bottom-nav button.active{color:var(--primary)}
+.bottom-nav .ico{display:block;font-size:20px}
+.section{display:none}.section.active{display:block}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:560px){.grid2{grid-template-columns:1fr}}
+.prod{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px;cursor:pointer;text-align:left}
+.prod:active{transform:scale(.98)}
+.chip{display:inline-block;padding:9px 13px;margin:3px;border-radius:20px;border:1px solid var(--border);cursor:pointer;background:var(--card)}
+.chip.on{background:var(--primary);color:#fff}
+.cart-item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.qty{width:36px;height:36px;border-radius:8px;border:1px solid var(--border);background:#fff;font-weight:700;cursor:pointer;font-size:17px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:8px;border-bottom:1px solid var(--border);text-align:left}
+.modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:200;align-items:flex-start;justify-content:center;overflow:auto}
+.modal.open{display:flex}
+.modal-box{background:var(--card);color:var(--text);border-radius:16px;padding:20px;width:92%;max-width:480px;margin:24px 0}
+.big-total{font-size:26px;font-weight:800;color:var(--primary)}
+.bar-wrap{background:#e9e9e9;border-radius:8px;height:18px;overflow:hidden;margin:4px 0 10px}
+.bar{background:var(--primary);height:100%}
+.receipt{font-family:'Courier New',monospace;background:#fff;color:#000;padding:18px;max-width:320px;margin:auto;line-height:1.5;font-size:13px}
+@media print{body>*{display:none!important}.receipt,.receipt *{display:block!important}body{display:block!important}.receipt{position:absolute;left:0;top:0}}
+video#scanVideo{width:100%;border-radius:12px;background:#000}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1 id="shopTitle">Kirana Shop</h1><p style="color:var(--muted)" data-i18n="tagline">Scan or search products to add to bill</p></header>
+
+<!-- BILLING -->
+<section class="section active" id="sec-billing">
+<div class="card"><div class="grid2">
+<div><div class="big-total" id="todayTotal">₹0</div><small>Today's sales total</small></div>
+<div><div class="big-total" id="cartTotalTop" style="color:var(--text)">₹0.00</div><small>Current bill</small></div>
+</div></div>
+
+<div class="card">
+<input id="search" placeholder="Search product name or type barcode..." oninput="renderProducts()">
+<div class="grid2">
+<button class="btn btn-p" onclick="openScanner()">📷 Scan Barcode</button>
+<button class="btn btn-o" onclick="manualBarcode()">⌨️ Enter Barcode Manually</button>
+</div>
+<div id="manualBox" class="hide"><input id="manualCode" placeholder="Type barcode and press Enter" onkeydown="if(event.key==='Enter')manualBarcodeGo()"><button class="btn btn-s btn-sm" onclick="manualBarcodeGo()">Add</button></div>
+<div style="margin-top:8px"><b>Categories:</b> <span id="catChips"></span></div>
+<h3 style="margin-top:12px">Products (tap to add 1 kg / 1 pc)</h3>
+<div class="grid" id="productGrid"></div>
+<h3 style="margin-top:14px">Loose / weight items — first tap product above, then tap weight:</h3>
+<div>
+<button class="btn btn-s btn-sm" onclick="addWeight(0.05)">50g</button><button class="btn btn-s btn-sm" onclick="addWeight(0.1)">100g</button>
+<button class="btn btn-s btn-sm" onclick="addWeight(0.2)">200g</button><button class="btn btn-s btn-sm" onclick="addWeight(0.25)">250g</button>
+<button class="btn btn-s btn-sm" onclick="addWeight(0.5)">500g</button><button class="btn btn-s btn-sm" onclick="addWeight(0.75)">750g</button>
+<button class="btn btn-s btn-sm" onclick="addWeight(1)">1kg</button><button class="btn btn-s btn-sm" onclick="addWeight(2)">2kg</button>
+</div>
+<div class="grid2"><input id="customQty" type="number" step="0.05" min="0" placeholder="Custom kg / qty"><button class="btn btn-o" onclick="addCustom()">Add Custom Qty</button></div>
+</div>
+
+<div class="card">
+<h3>🛒 Shopping Cart</h3><div id="cartList"></div>
+<div class="grid2"><div><label>Discount %</label><input id="discPct" type="number" min="0" max="100" placeholder="0" onchange="renderCart()"></div>
+<div><label>Discount ₹ (fixed)</label><input id="discFlat" type="number" min="0" placeholder="0" onchange="renderCart()"></div></div>
+<div class="grid2">
+<button class="btn btn-s btn-sm" onclick="setDisc('pct',5)">5% off</button><button class="btn btn-s btn-sm" onclick="setDisc('pct',10)">10% off</button>
+<button class="btn btn-s btn-sm" onclick="setDisc('flat',10)">₹10 off</button><button class="btn btn-s btn-sm" onclick="setDisc('flat',20)">₹20 off</button>
+</div>
+<div class="big-total" id="cartTotal">₹0.00</div>
+<div class="grid2">
+<button class="btn btn-o" onclick="clearCart()">Clear Cart</button>
+<button class="btn btn-o" onclick="holdBill()">⏸ Hold Bill</button>
+<button class="btn btn-s" onclick="showHeld()">▶ Resume Held Bills</button>
+<button class="btn btn-p" onclick="openCheckout()">Checkout →</button>
+</div><div id="heldList"></div>
+</div>
+</section>
+
+<!-- PRODUCTS -->
+<section class="section" id="sec-products">
+<div class="card"><h3>➕ Add / Edit Product</h3>
+<form onsubmit="return saveProduct(event)">
+<input type="hidden" id="p_old">
+<label>Barcode *</label><input id="p_barcode" required placeholder="e.g. 8901234567890">
+<label>Product name *</label><input id="p_name" required placeholder="Rice / Sugar / Toor Dal...">
+<div class="grid2"><div><label>Selling price ₹ (per kg/pc)</label><input id="p_sell" type="number" step="0.01" min="0" required></div>
+<div><label>Purchase price ₹ (optional)</label><input id="p_buy" type="number" step="0.01" min="0"></div></div>
+<div class="grid2"><div><label>Category</label><input id="p_cat" list="catList" placeholder="Grains"><datalist id="catList"><option>Grains</option><option>Vegetables</option><option>Fruits</option><option>Spices</option><option>Dairy</option><option>Others</option></datalist></div>
+<div><label>Stock</label><input id="p_stock" type="number" step="0.05" min="0" value="10"></div></div>
+<button class="btn btn-p" type="submit">Save Product</button><button class="btn btn-o" type="button" onclick="resetProductForm()">Cancel</button>
+</form></div>
+<div class="card"><h3>📋 Products</h3><div style="overflow:auto"><table><thead><tr><th>Barcode</th><th>Name</th><th>Cat</th><th>Sell ₹</th><th>Buy ₹</th><th>Stock</th><th></th></tr></thead><tbody id="productTable"></tbody></table></div>
+<div class="grid2"><button class="btn btn-s" onclick="exportCSV('products')">⬇ Export CSV</button><label class="btn btn-o" style="text-align:center">⬆ Import CSV<input type="file" accept=".csv" class="hide" onchange="importProductsCSV(this)"></label></div>
+<small>CSV columns: barcode,name,category,sellingPrice,purchasePrice,stock</small></div>
+</section>
+
+<!-- SALES -->
+<section class="section" id="sec-sales">
+<div class="card"><h3>📊 Sales Dashboard</h3><div id="salesStats"></div></div>
+<div class="card"><h3>📈 Last 7 days sales</h3><div id="chart"></div></div>
+<div class="card"><h3>🏆 Best sellers</h3><div id="bestSellers"></div></div>
+<div class="card"><h3>⚠️ Low stock</h3><div id="lowStock"></div></div>
+<div class="card"><h3>🧾 Bill History</h3>
+<input id="histSearch" placeholder="Search bill number..." oninput="renderHistory()">
+<div class="grid2"><input type="date" id="histDate" onchange="renderHistory()"><select id="histMethod" onchange="renderHistory()"><option value="">All methods</option><option>cash</option><option>upi</option><option>card</option><option>split</option><option>credit</option></select></div>
+<button class="btn btn-s btn-sm" onclick="exportCSV('sales')">Export Sales CSV</button>
+<div id="historyList" style="margin-top:10px"></div></div>
+</section>
+
+<!-- UDHAAR -->
+<section class="section" id="sec-udhaar">
+<div class="card"><h3>➕ Register Customer</h3>
+<form onsubmit="return saveCustomer(event)"><label>Name</label><input id="c_name" required><label>Mobile</label><input id="c_mobile" required placeholder="9876543210"><label>Initial credit ₹</label><input id="c_credit" type="number" min="0" value="0"><button class="btn btn-p" type="submit">Save Customer</button></form></div>
+<div class="card"><h3>👥 Udhaar Book</h3><div id="customerList"></div><button class="btn btn-s btn-sm" onclick="exportCSV('udhaar')">Export CSV</button></div>
+</section>
+
+<!-- SETTINGS -->
+<section class="section" id="sec-settings">
+<div class="card"><h3>🏪 Shop Settings</h3>
+<label>Shop name</label><input id="s_shop" oninput="saveSettings()">
+<label>Address</label><textarea id="s_addr" rows="2" oninput="saveSettings()"></textarea>
+<label>Mobile</label><input id="s_mobile" oninput="saveSettings()">
+<label>UPI ID (for QR payments)</label><input id="s_upi" placeholder="yourname@okaxis" oninput="saveSettings()">
+<label>Receipt footer</label><input id="s_footer" oninput="saveSettings()">
+<div class="grid2"><div><label>Currency symbol</label><input id="s_currency" value="₹" oninput="saveSettings()"></div>
+<div><label>GST % (optional, applied on receipt)</label><input id="s_gst" type="number" min="0" value="0" oninput="saveSettings()"></div></div>
+<div class="grid2"><div><label>Low-stock threshold</label><input id="s_low" type="number" min="0" value="5" oninput="saveSettings()"></div>
+<div><label>Scan cooldown (seconds)</label><input id="s_cooldown" type="number" min="0" value="1" oninput="saveSettings()"></div></div>
+<label>Primary colour</label><input type="color" id="s_color" value="#2D5A27" onchange="saveSettings()">
+<label><input type="checkbox" id="s_dark" style="width:auto" onchange="saveSettings()"> Dark mode</label>
+<label><input type="checkbox" id="s_beep" checked style="width:auto" onchange="saveSettings()"> Beep on scan</label>
+<label>Language</label><select id="s_lang" onchange="saveSettings();applyLang()"><option value="en">English</option><option value="te">తెలుగు</option><option value="hi">हिन्दी</option></select>
+<br><button class="btn btn-p" onclick="saveSettings();toast('Settings saved')">Save Settings</button></div>
+
+<div class="card"><h3>💾 Backup &amp; Restore</h3>
+<p style="color:var(--muted);font-size:13px">Browser data can be lost if you clear site data or change device without a backup. Export regularly.</p>
+<div>Last backup: <b id="lastBackup">Never</b></div>
+<button class="btn btn-s" onclick="exportBackup()">⬇ Export Backup (JSON)</button>
+<label class="btn btn-o">⬆ Import Backup<input type="file" accept=".json" class="hide" onchange="importBackup(this)"></label>
+<hr><button class="btn btn-danger" onclick="resetAll()">Reset All Data</button></div>
+</section>
+</div>
+
+<nav class="bottom-nav">
+<button class="active" data-sec="billing" onclick="showSec('billing')"><span class="ico">🛒</span><span data-i18n="billing">Billing</span></button>
+<button data-sec="products" onclick="showSec('products')"><span class="ico">📦</span><span data-i18n="products">Products</span></button>
+<button data-sec="sales" onclick="showSec('sales')"><span class="ico">📊</span><span data-i18n="sales">Sales</span></button>
+<button data-sec="udhaar" onclick="showSec('udhaar')"><span class="ico">💳</span><span data-i18n="udhaar">Udhaar</span></button>
+<button data-sec="settings" onclick="showSec('settings')"><span class="ico">⚙️</span><span data-i18n="settings">Settings</span></button>
+</nav>
+
+<!-- Scanner modal -->
+<div class="modal" id="scanModal"><div class="modal-box">
+<h3>📷 Scan Barcode</h3><video id="scanVideo" playsinline></video>
+<p id="scanStatus" style="color:var(--muted)">Point rear camera at barcode…</p>
+<button class="btn btn-danger" onclick="closeScanner()">Close Scanner</button>
+</div></div>
+
+<!-- Checkout modal -->
+<div class="modal" id="payModal"><div class="modal-box" id="payBox"></div></div>
+
+<!-- Receipt modal -->
+<div class="modal" id="receiptModal"><div class="modal-box"><div id="receiptBox"></div>
+<div class="grid2"><button class="btn btn-p" onclick="window.print()">🖨 Print / Save PDF</button>
+<button class="btn btn-s" onclick="shareWhatsApp()">💬 WhatsApp</button>
+<button class="btn btn-o" onclick="copyReceipt()">📋 Copy Text</button>
+<button class="btn btn-o" onclick="closeModal('receiptModal')">New Bill</button></div></div></div>
+
+<div class="modal" id="regModal"><div class="modal-box">
+<h3>New product — quick register</h3>
+<label>Barcode</label><input id="r_barcode"><label>Name</label><input id="r_name"><label>Selling ₹</label><input id="r_sell" type="number"><label>Category</label><input id="r_cat">
+<button class="btn btn-p" onclick="saveQuickProduct()">Save &amp; Add to Bill</button><button class="btn btn-o" onclick="closeModal('regModal')">Cancel</button>
+</div></div>
+
+<script>
+var DB_KEY='kiranaPosV2';
+var seedProducts=[
+{barcode:'8901111111111',name:'Rice (Sona Masoori)',category:'Grains',sellingPrice:60,purchasePrice:50,stock:100},
+{barcode:'8902222222222',name:'Sugar',category:'Grains',sellingPrice:45,purchasePrice:38,stock:80},
+{barcode:'8903333333333',name:'Toor Dal',category:'Grains',sellingPrice:140,purchasePrice:120,stock:40},
+{barcode:'8904444444444',name:'Urad Dal',category:'Grains',sellingPrice:115,purchasePrice:95,stock:30},
+{barcode:'8905555555555',name:'Moong Dal',category:'Grains',sellingPrice:130,purchasePrice:110,stock:25},
+{barcode:'8906666666666',name:'Wheat Flour (Atta)',category:'Grains',sellingPrice:42,purchasePrice:35,stock:90},
+{barcode:'8907777777777',name:'Sunflower Oil (1L)',category:'Others',sellingPrice:165,purchasePrice:145,stock:20},
+{barcode:'8908888888888',name:'Tomato',category:'Vegetables',sellingPrice:40,purchasePrice:30,stock:15},
+{barcode:'8909999999999',name:'Onion',category:'Vegetables',sellingPrice:35,purchasePrice:25,stock:50},
+{barcode:'8910000000000',name:'Badam / Almond',category:'Others',sellingPrice:750,purchasePrice:650,stock:5}
+];
+var data={products:[],customers:[],bills:[],held:[],settings:{shop:'Kirana Shop',address:'',mobile:'',upi:'',footer:'Thank you for shopping with us!',currency:'₹',gst:0,low:5,cooldown:1,color:'#2D5A27',dark:false,beep:true,lang:'en'},lastBackup:''};
+var cart=[]; var cartDisc={pct:0,flat:0}; var selected=null; var selCat='All'; var lastBill=null; var lastCode=''; var lastScan=0; var scanStream=null; var scanTimer=null;
+
+function load(){try{var raw=localStorage.getItem(DB_KEY);if(raw){data=JSON.parse(raw);}}catch(e){} if(!data.products||!data.products.length){data.products=JSON.parse(JSON.stringify(seedProducts));} save(false); applySettings();}
+function save(refresh){try{localStorage.setItem(DB_KEY,JSON.stringify(data));}catch(e){} if(refresh!==false){renderAll();}}
+function $(id){return document.getElementById(id);}
+function money(n){var c=(data.settings.currency||'₹');return c+Number(n||0).toFixed(2);}
+function toast(msg){var d=document.createElement('div');d.textContent=msg;d.style.cssText='position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#2C3E50;color:#fff;padding:12px 18px;border-radius:10px;z-index:999;box-shadow:0 4px 14px rgba(0,0,0,.3)';document.body.appendChild(d);setTimeout(function(){d.remove();},3200);}
+function openModal(id){$(id).classList.add('open');} function closeModal(id){$(id).classList.remove('open');}
+function beep(){if(!data.settings.beep)return;try{var ctx=beep.ctx||(beep.ctx=new (window.AudioContext||window.webkitAudioContext)());var o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=880;o.connect(g);g.connect(ctx.destination);g.gain.value=0.08;o.start();o.stop(ctx.currentTime+0.12);}catch(e){} if(navigator.vibrate)navigator.vibrate(80);}
+
+var LANG={en:{billing:'Billing',products:'Products',sales:'Sales',udhaar:'Udhaar',settings:'Settings'},te:{billing:'బిల్లింగ్',products:'ఉత్పత్తులు',sales:'అమ్మకాలు',udhaar:'ఉధార్',settings:'సెట్టింగులు'},hi:{billing:'बिलिंग',products:'उत्पाद',sales:'बिक्री',udhaar:'उधार',settings:'सेटिंग्स'}};
+function applyLang(){var l=LANG[data.settings.lang]||LANG.en;document.querySelectorAll('[data-i18n]').forEach(function(el){var k=el.getAttribute('data-i18n');if(k==='tagline'){el.textContent=data.settings.lang==='te'?'బిల్లు కోసం ఉత్పత్తులను స్కాన్ చేయండి లేదా వెతకండి':data.settings.lang==='hi'?'बिल के लिए उत्पाद स्कैन या खोजें':'Scan or search products to add to bill';}else if(l[k])el.textContent=l[k];});}
+
+function showSec(name){
+ document.querySelectorAll('.section').forEach(function(s){s.classList.remove('active');});
+ $('sec-'+name).classList.add('active');
+ document.querySelectorAll('.bottom-nav button').forEach(function(b){b.classList.toggle('active',b.getAttribute('data-sec')===name);});
+ if(name==='sales')renderSales(); if(name==='products')renderProductTable(); if(name==='udhaar')renderCustomers();
+ window.scrollTo(0,0);
+}
+
+function categories(){var set={};data.products.forEach(function(p){set[p.category||'Others']=1;});return ['All'].concat(Object.keys(set));}
+function renderCats(){$('catChips').innerHTML=categories().map(function(c){return '<span class="chip'+(c===selCat?' on':'')+'" onclick="selCat=\''+c.replace(/'/g,"")+'\';renderProducts()">'+c+'</span>';}).join('');}
+function filterCat(c){selCat=c;renderProducts();}
+
+function renderProducts(){
+ renderCats();
+ var q=($('search').value||'').toLowerCase();
+ var list=data.products.filter(function(p){return (selCat==='All'||p.category===selCat)&&(p.name.toLowerCase().indexOf(q)>-1||String(p.barcode).indexOf(q)>-1);});
+ if(!list.length){$('productGrid').innerHTML='<p>No products. Add from Products tab.</p>';return;}
+ $('productGrid').innerHTML=list.map(function(p,i){
+  var idx=data.products.indexOf(p);
+  return '<button class="prod" onclick="tapProduct('+idx+')"><b>'+escapeHtml(p.name)+'</b><br>'+money(p.sellingPrice)+' / kg-pc<br><small>'+p.category+' • Stock: '+p.stock+'</small></button>';}).join('');
+}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function tapProduct(idx){selected=data.products[idx];addToCart(selected,1);toast(selected.name+' added (1 kg/pc). Use weight buttons for loose qty.');}
+function findByBarcode(code){for(var i=0;i<data.products.length;i++)if(String(data.products[i].barcode)===String(code))return data.products[i];return null;}
+function handleCode(code){
+ var now=Date.now(); var cd=(Number(data.settings.cooldown)||0)*1000;
+ if(code===lastCode && now-lastScan<cd){return;} lastCode=code;lastScan=now; beep();
+ var p=findByBarcode(code);
+ if(p){selected=p;addToCart(p,1);toast('Added: '+p.name);}
+ else{$('r_barcode').value=code;$('r_name').value='';$('r_sell').value='';$('r_cat').value='Others';openModal('regModal');}
+}
+function manualBarcode(){$('manualBox').classList.toggle('hide');$('manualCode').focus();}
+function manualBarcodeGo(){var c=$('manualCode').value.trim();if(c)handleCode(c);$('manualCode').value='';}
+function saveQuickProduct(){
+ var code=$('r_barcode').value.trim(),name=$('r_name').value.trim(),sell=parseFloat($('r_sell').value);
+ if(!code||!name||isNaN(sell)){toast('Enter barcode, name and selling price');return;}
+ var p={barcode:code,name:name,category:$('r_cat').value||'Others',sellingPrice:sell,purchasePrice:0,stock:10};
+ data.products.push(p);save();closeModal('regModal');selected=p;addToCart(p,1);toast('Saved & added');
+}
+
+function openScanner(){
+ openModal('scanModal');
+ if(!('mediaDevices' in navigator)){ $('scanStatus').textContent='Camera not available in this browser. Use manual barcode entry.'; return; }
+ if(typeof BarcodeDetector==='undefined'){ $('scanStatus').textContent='Live barcode detection not supported here (use Chrome on Android). You can type barcode manually.';
+   // still show camera preview if possible
+ }
+ navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}).then(function(stream){
+  scanStream=stream; var v=$('scanVideo'); v.srcObject=stream; v.play();
+  if(typeof BarcodeDetector!=='undefined'){
+   var det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128']});
+   scanTimer=setInterval(function(){det.detect(v).then(function(res){if(res&&res.length){var code=res[0].rawValue;closeScanner();handleCode(code);}}).catch(function(){});},400);
+  }
+ }).catch(function(){ $('scanStatus').textContent='Camera permission denied/unavailable. Use manual entry.'; });
+}
+function closeScanner(){
+ closeModal('scanModal');
+ if(scanTimer)clearInterval(scanTimer); scanTimer=null;
+ if(scanStream){scanStream.getTracks().forEach(function(t){t.stop();});scanStream=null;}
+ var v=$('scanVideo'); if(v) v.srcObject=null;
+}
+
+function addToCart(p,qty){
+ var ex=null; for(var i=0;i<cart.length;i++)if(cart[i].barcode===p.barcode&&cart[i].name===p.name){ex=cart[i];break;}
+ if(ex){ex.qty=+(ex.qty+qty).toFixed(3);}else{cart.push({barcode:p.barcode,name:p.name,price:Number(p.sellingPrice),qty:qty});}
+ renderCart();
+}
+function addWeight(q){if(!selected){toast('First tap a product, then tap weight');return;}addToCart(selected,q);}
+function addCustom(){var q=parseFloat($('customQty').value);if(!selected){toast('First tap a product');return;}if(!q){toast('Enter qty');return;}addToCart(selected,q);}
+function cartSubtotal(){return cart.reduce(function(s,i){return s+i.price*i.qty;},0);}
+function cartDiscountAmt(){var s=cartSubtotal();return Math.min(s,(Number($('discPct').value)||0)/100*s)+(Number($('discFlat').value)||0);}
+function cartTotalVal(){return Math.max(0,cartSubtotal()-cartDiscountAmt());}
+function renderCart(){
+ if(!cart.length){$('cartList').innerHTML='<p style="color:var(--muted)">Cart is empty</p>';}
+ else{$('cartList').innerHTML=cart.map(function(it,i){return '<div class="cart-item"><div><b>'+escapeHtml(it.name)+'</b><br><small>'+money(it.price)+' × '+it.qty+' kg/pc</small></div><div><button class="qty" onclick="changeQty('+i+',-1)">−</button> <b>'+it.qty+'</b> <button class="qty" onclick="changeQty('+i+',1)">+</button> <button class="qty" onclick="removeItem('+i+')">×</button></div><b>'+money(it.price*it.qty)+'</b></div>';}).join('');}
+ $('cartTotal').textContent=money(cartTotalVal()); $('cartTotalTop').textContent=money(cartTotalVal());
+}
+function changeQty(i,d){var step=cart[i].qty<1?0.05:1; if(d<0&&cart[i].qty<=step){cart.splice(i,1);}else{cart[i].qty=+(cart[i].qty+d*step).toFixed(3);if(cart[i].qty<=0)cart.splice(i,1);}renderCart();}
+function removeItem(i){cart.splice(i,1);renderCart();}
+function clearCart(){cart=[];$('discPct').value='';$('discFlat').value='';renderCart();toast('Cart cleared');}
+function setDisc(t,v){if(t==='pct'){$('discPct').value=v;$('discFlat').value='';}else{$('discFlat').value=v;$('discPct').value='';}renderCart();}
+function holdBill(){if(!cart.length){toast('Cart empty');return;}data.held.push({id:'H'+Date.now(),items:JSON.parse(JSON.stringify(cart)),pct:$('discPct').value,flat:$('discFlat').value,at:new Date().toISOString()});save(false);clearCart();toast('Bill held');showHeld();}
+function showHeld(){
+ if(!data.held.length){$('heldList').innerHTML='<p>Written... no held bills</p>';return;}
+ $('heldList').innerHTML='<h4>Held bills</h4>'+data.held.map(function(h,i){var t=h.items.reduce(function(s,x){return s+x.price*x.qty;},0);return '<div class="cart-item"><span>'+h.id+' — '+money(t)+'<br><small>'+new Date(h.at).toLocaleTimeString()+'</small></span><button class="btn btn-s btn-sm" onclick="resumeHeld('+i+')">Resume</button></div>';}).join('');
+}
+function resumeHeld(i){var h=data.held[i];cart=h.items;$('discPct').value=h.pct||'';$('discFlat').value=h.flat||'';data.held.splice(i,1);save(false);renderCart();showHeld();}
+
+function openCheckout(){
+ if(!cart.length){toast('Cart is empty');return;}
+ var total=cartTotalVal();
+ var custOpts='<option value="">— Walk-in customer —</option>'+data.customers.map(function(c){return '<option value="'+escapeHtml(c.mobile)+'">'+escapeHtml(c.name)+' ('+escapeHtml(c.mobile)+') due '+money(c.credit||0)+'</option>';}).join('');
+ var html='<h3>💳 Payment — '+money(total)+'</h3>';
+ html+='<label>Customer (for Udhaar credit)</label><select id="payCustomer">'+custOpts+'</select>';
+ html+='<div class="grid2"><button class="btn btn-p" onclick="payCash()">💵 Cash</button><button class="btn btn-s" onclick="payUPI()">📱 UPI</button><button class="btn btn-o" onclick="payCard()">💳 Card</button><button class="btn btn-o" onclick="paySplit()">✂️ Split</button></div>';
+ html+='<button class="btn btn-o" style="width:100%" onclick="payCredit()">📒 Credit / Udhaar</button>';
+ html+='<div id="payDetail"></div><br><button class="btn btn-o" onclick="closeModal(\'payModal\')">Cancel</button>';
+ $('payBox').innerHTML=html; openModal('payModal');
+}
+function selectedCustomer(){var m=$('payCustomer')?$('payCustomer').value:'';for(var i=0;i<data.customers.length;i++)if(data.customers[i].mobile===m)return data.customers[i];return null;}
+function makeBill(method,extra){
+ var total=cartTotalVal();
+ var bill={billNumber:'BILL-'+Date.now().toString().slice(-6),date:new Date().toISOString(),items:JSON.parse(JSON.stringify(cart)),subtotal:cartSubtotal(),discount:cartDiscountAmt(),total:total,paymentMethod:method,paymentStatus:(extra&&extra.status)||'completed',change:(extra&&extra.change)||0,customer:(extra&&extra.customer)||''};
+ // stock deduct
+ bill.items.forEach(function(it){var p=findByBarcode(it.barcode);if(p){p.stock=Math.max(0,+(p.stock-it.qty).toFixed(3));}});
+ if(method==='credit'&&bill.customer){var c=selectedCustomer();if(c){c.credit=+( (c.credit||0)+total).toFixed(2);c.transactions=c.transactions||[];c.transactions.push({date:bill.date,amount:total,type:'credit',bill:bill.billNumber});}}
+ data.bills.push(bill); save(false); lastBill=bill; cart=[];$('discPct').value='';$('discFlat').value='';renderCart();renderAllStats();
+ closeModal('payModal'); showReceipt(bill); return bill;
+}
+function payCash(){
+ var total=cartTotalVal();
+ $('payDetail').innerHTML='<h4>Cash</h4><label>Amount received ₹</label><input id="cashIn" type="number" value="'+total.toFixed(2)+'" oninput="showChange('+total.toFixed(2)+')"><div id="changeOut" class="big-total">'+money(0)+'</div><div>'+[10,20,50,100,200,500,1000].map(function(v){return '<button class="btn btn-s btn-sm" onclick="setCash('+v+')">'+v+'</button>';}).join('')+'</div><button class="btn btn-p" onclick="confirmCash('+total.toFixed(2)+')">Confirm Cash Payment</button>';
+}
+function setCash(v){$('cashIn').value=v;showChange(parseFloat(document.getElementById('payDetail').dataset.total||$('cashIn').value));}
+function showChange(total){var r=parseFloat($('cashIn').value)||0;$('changeOut').textContent=money(r-total);}
+function confirmCash(total){var r=parseFloat($('cashIn').value)||0;if(r<total){toast('Insufficient cash. Use Split or Credit.');return;}makeBill('cash',{change:r-total,status:'completed'});}
+function payUPI(){
+ var total=cartTotalVal(); var upi=data.settings.upi||''; var shop=data.settings.shop||'Kirana Shop';
+ var ref='BILL'+Date.now().toString().slice(-8);
+ var uri='upi://pay?pa='+encodeURIComponent(upi)+'&pn='+encodeURIComponent(shop)+'&am='+total.toFixed(2)+'&cu=INR&tr='+ref+'&tn='+encodeURIComponent('Bill '+ref);
+ var qrImg='https://api.qrserver.com/v1/create-qr-code/?size=240x240&data='+encodeURIComponent(uri);
+ $('payDetail').innerHTML='<h4>UPI Payment — '+money(total)+'</h4>'+(upi?'<img src="'+qrImg+'" style="width:240px;height:240px;background:#fff" alt="UPI QR"><p>Scan with GPay / PhonePe / Paytm</p><p style="word-break:break-all;font-size:12px">'+escapeHtml(uri)+'</p><a class="btn btn-s" href="'+escapeHtml(uri)+'">Open UPI App</a>':'<p style="color:var(--error)">Set your UPI ID in Settings first.</p>')+'<p style="font-size:12px;color:var(--muted)">Note: QR generation does not auto-verify payment. Tap confirm only after seeing payment success on your UPI app/bank. Auto-verification needs a payment gateway/bank integration.</p><button class="btn btn-p" onclick="confirmUPI()">✔ Confirm Payment Received</button>';
+}
+function confirmUPI(){makeBill('upi',{status:'confirmed-manually'});}
+function payCard(){$('payDetail').innerHTML='<h4>Card</h4><p>Collect card payment on your card machine, then confirm.</p><button class="btn btn-p" onclick="makeBill(\'card\',{status:\'confirmed-manually\'})">✔ Confirm Card Payment</button>';}
+function paySplit(){
+ var total=cartTotalVal();
+ $('payDetail').innerHTML='<h4>Split Payment — '+money(total)+'</h4><label>Cash ₹</label><input id="splitCash" type="number" value="0"><label>UPI/Card ₹</label><input id="splitOther" type="number" value="'+total.toFixed(2)+'"><button class="btn btn-p" onclick="confirmSplit()">Confirm Split</button>';
+}
+function confirmSplit(){var a=parseFloat($('splitCash').value)||0,b=parseFloat($('splitOther').value)||0;if(Math.abs(a+b-cartTotalVal())>0.01){toast('Split total must equal bill total '+money(cartTotalVal()));return;}makeBill('split',{status:'completed'});}
+function payCredit(){var c=selectedCustomer();if(!c){toast('Select a registered customer for Udhaar');return;}makeBill('credit',{customer:c.mobile,status:'credit'});}
+
+function receiptText(b){
+ var s=data.settings;var lines=[];lines.push(s.shop||'Kirana Shop');if(s.address)lines.push(s.address);if(s.mobile)lines.push('Mobile: '+s.mobile);
+ lines.push('Bill No: '+b.billNumber);lines.push('Date: '+new Date(b.date).toLocaleString());lines.push('------------------------------');
+ b.items.forEach(function(it){lines.push(it.name+' x '+it.qty+' = '+money(it.price*it.qty));});
+ lines.push('------------------------------');lines.push('Subtotal: '+money(b.subtotal));if(b.discount)lines.push('Discount: -'+money(b.discount));
+ if(s.gst){lines.push('GST '+s.gst+'%: '+money(b.subtotal*s.gst/100));}
+ lines.push('TOTAL: '+money(b.total));lines.push('Payment: '+b.paymentMethod+' ('+b.paymentStatus+')');if(b.change)lines.push('Change returned: '+money(b.change));
+ lines.push(s.footer||'Thank you!');return lines.join('\n');
+}
+function showReceipt(b){
+ lastBill=b;
+ $('receiptBox').innerHTML='<div class="receipt"><pre style="white-space:pre-wrap;margin:0">'+escapeHtml(receiptText(b))+'</pre></div>';
+ openModal('receiptModal');
+}
+function shareWhatsApp(){if(!lastBill)return;var url='https://wa.me/?text='+encodeURIComponent(receiptText(lastBill));window.open(url,'_blank');}
+function copyReceipt(){if(!lastBill)return;navigator.clipboard.writeText(receiptText(lastBill)).then(function(){toast('Copied');}).catch(function(){toast('Copy failed');});}
+
+function saveProduct(e){
+ e.preventDefault();
+ var p={barcode:$('p_barcode').value.trim(),name:$('p_name').value.trim(),sellingPrice:parseFloat($('p_sell').value)||0,purchasePrice:parseFloat($('p_buy').value)||0,category:$('p_cat').value||'Others',stock:parseFloat($('p_stock').value)||0};
+ var old=$('p_old').value;
+ if(old){var idx=data.products.findIndex(function(x){return x.barcode===old;});if(idx>-1)data.products[idx]=p;}
+ else{if(findByBarcode(p.barcode)){toast('Barcode already exists');return false;}data.products.push(p);}
+ save();resetProductForm();toast('Product saved');return false;
+}
+function resetProductForm(){$('p_old').value='';document.querySelectorAll('#sec-products input').forEach(function(i){if(i.id!=='p_stock')i.value='';});$('p_stock').value=10;}
+function editProduct(code){var p=findByBarcode(code);if(!p)return;$('p_old').value=p.barcode;$('p_barcode').value=p.barcode;$('p_name').value=p.name;$('p_sell').value=p.sellingPrice;$('p_buy').value=p.purchasePrice||'';$('p_cat').value=p.category;$('p_stock').value=p.stock;window.scrollTo(0,0);toast('Editing '+p.name);}
+function deleteProduct(code){if(!confirm('Delete this product?'))return;data.products=data.products.filter(function(p){return p.barcode!==code;});save();toast('Deleted');}
+function adjustStock(code){var p=findByBarcode(code);if(!p)return;var v=prompt('New stock for '+p.name,p.stock);if(v===null)return;p.stock=parseFloat(v)||0;save();}
+function renderProductTable(){
+ if(!data.products.length){$('productTable').innerHTML='<tr><td colspan="7">No products</td></tr>';return;}
+ $('productTable').innerHTML=data.products.map(function(p){var low=p.stock<=(Number(data.settings.low)||5);return '<tr style="'+(low?'background:#ffe6e6':'')+'"><td>'+escapeHtml(p.barcode)+'</td><td><b>'+escapeHtml(p.name)+'</b>'+(low?' ⚠':'')+'</td><td>'+escapeHtml(p.category)+'</td><td>'+money(p.sellingPrice)+'</td><td>'+money(p.purchasePrice||0)+'</td><td>'+p.stock+'</td><td style="white-space:nowrap"><button class="btn btn-o btn-sm" onclick="editProduct(\''+p.barcode+'\')">Edit</button> <button class="btn btn-s btn-sm" onclick="adjustStock(\''+p.barcode+'\')">Stock</button> <button class="btn btn-danger btn-sm" onclick="deleteProduct(\''+p.barcode+'\')">Del</button></td></tr>';}).join('');
+}
+
+function saveCustomer(e){
+ e.preventDefault();var name=$('c_name').value.trim(),mob=$('c_mobile').value.trim(),cr=parseFloat($('c_credit').value)||0;
+ var ex=null;data.customers.forEach(function(c){if(c.mobile===mob)ex=c;});
+ if(ex){ex.name=name;ex.credit=+((ex.credit||0)+cr).toFixed(2);ex.transactions=ex.transactions||[];ex.transactions.push({date:new Date().toISOString(),amount:cr,type:'credit'});}
+ else data.customers.push({name:name,mobile:mob,credit:cr,transactions:cr?[{date:new Date().toISOString(),amount:cr,type:'credit'}]:[]});
+ save();e.target.reset();$('c_credit').value=0;toast('Customer saved');return false;
+}
+function renderCustomers(){
+ if(!data.customers.length){$('customerList').innerHTML='<p>No customers yet.</p>';return;}
+ $('customerList').innerHTML=data.customers.map(function(c,i){return '<div class="cart-item"><div><b>'+escapeHtml(c.name)+'</b><br><small>'+escapeHtml(c.mobile)+' • Due: '+money(c.credit||0)+'</small><br><small>'+((c.transactions||[]).slice(-3).map(function(t){return new Date(t.date).toLocaleDateString()+' '+(t.type==='pay'?'-':'+')+money(t.amount);}).join(' | '))+'</small></div><div><button class="btn btn-s btn-sm" onclick="repay('+i+')">Record Payment</button> <a class="btn btn-o btn-sm" target="_blank" href="https://wa.me/91'+escapeHtml(c.mobile)+'?text='+encodeURIComponent('Namaste '+c.name+', your udhaar balance is '+money(c.credit||0)+'. Please pay. - '+(data.settings.shop||''))+'">WhatsApp Reminder</a></div></div>';}).join('');
+}
+function repay(i){var c=data.customers[i];var amt=parseFloat(prompt('Repayment amount from '+c.name+' (due '+money(c.credit||0)+')'));if(!amt||amt<=0)return;c.credit=Math.max(0,+((c.credit||0)-amt).toFixed(2));c.transactions=c.transactions||[];c.transactions.push({date:new Date().toISOString(),amount:amt,type:'pay'});save();toast('Payment recorded');}
+
+function renderAllStats(){
+ var bills=data.bills||[];var today=new Date().toDateString();
+ var todaySum=bills.filter(function(b){return new Date(b.date).toDateString()===today;}).reduce(function(s,b){return s+b.total;},0);
+ $('todayTotal').textContent=money(todaySum);
+}
+function renderSales(){
+ renderAllStats();
+ var now=Date.now(),day=86400000;
+ function sumSince(ms){return data.bills.filter(function(b){return now-new Date(b.date).getTime()<=ms;}).reduce(function(s,b){return s+b.total;},0);}
+ var yest=new Date(now-day).toDateString();var ySum=data.bills.filter(function(b){return new Date(b.date).toDateString()===yest;}).reduce(function(s,b){return s+b.total;},0);
+ var total=data.bills.reduce(function(s,b){return s+b.total;},0);
+ var by={};data.bills.forEach(function(b){by[b.paymentMethod]=(by[b.paymentMethod]||0)+b.total;});
+ var pendingCredit=data.customers.reduce(function(s,c){return s+(c.credit||0);},0);
+ var profit=0;data.bills.forEach(function(b){b.items.forEach(function(it){var p=findByBarcode(it.barcode);if(p&&p.purchasePrice)profit+=(it.price-p.purchasePrice)*it.qty;});});
+ $('salesStats').innerHTML='<div class="grid2"><div>Today: <b>'+money(sumSince(day))+'</b></div><div>Yesterday: <b>'+money(ySum)+'</b></div><div>Last 7 days: <b>'+money(sumSince(7*day))+'</b></div><div>Last 30 days: <b>'+money(sumSince(30*day))+'</b></div><div>Total bills: <b>'+data.bills.length+'</b></div><div>Average bill: <b>'+money(data.bills.length?total/data.bills.length:0)+'</b></div><div>Cash: <b>'+money(by.cash||0)+'</b> UPI: <b>'+money(by.upi||0)+'</b> Card: <b>'+money(by.card||0)+'</b></div><div>Pending Udhaar: <b>'+money(pendingCredit)+'</b></div><div>Est. profit: <b>'+money(profit)+'</b></div></div>';
+ // chart last 7 days
+ var max=1,days=[];
+ for(var d=6;d>=0;d--){var dt=new Date(now-d*day);var ds=dt.toDateString();var v=data.bills.filter(function(b){return new Date(b.date).toDateString()===ds;}).reduce(function(s,b){return s+b.total;},0);days.push({label:dt.toLocaleDateString('en-IN',{weekday:'short'}),v:v});if(v>max)max=v;}
+ $('chart').innerHTML=days.map(function(x){return '<div>'+x.label+' — '+money(x.v)+'</div><div class="bar-wrap"><div class="bar" style="width:'+Math.round(x.v/max*100)+'%"></div></div>';}).join('');
+ // best sellers
+ var cnt={};data.bills.forEach(function(b){b.items.forEach(function(it){cnt[it.name]=(cnt[it.name]||0)+it.qty;});});
+ var sorted=Object.keys(cnt).map(function(k){return [k,cnt[k]];}).sort(function(a,b){return b[1]-a[1];}).slice(0,5);
+ $('bestSellers').innerHTML=sorted.length?sorted.map(function(x){return '<div>'+escapeHtml(x[0])+' — '+x[1]+' sold</div>';}).join(''):'No sales yet';
+ // low stock
+ var low=data.products.filter(function(p){return p.stock<=(Number(data.settings.low)||5);});
+ $('lowStock').innerHTML=low.length?low.map(function(p){return '<div>⚠ '+escapeHtml(p.name)+' — '+p.stock+' left</div>';}).join(''):'<p>All stock OK</p>';
+ renderHistory();
+}
+function renderHistory(){
+ var q=($('histSearch')?$('histSearch').value:'').toLowerCase();var dt=$('histDate')?$('histDate').value:'';var m=$('histMethod')?$('histMethod').value:'';
+ var list=[].concat(data.bills).reverse().filter(function(b){
+   if(q&&b.billNumber.toLowerCase().indexOf(q)<0)return false;
+   if(m&&b.paymentMethod!==m)return false;
+   if(dt&&new Date(b.date).toDateString()!==new Date(dt).toDateString())return false;
+   return true;});
+ if(!list.length){$('historyList').innerHTML='<p>No bills found.</p>';return;}
+ $('historyList').innerHTML=list.map(function(b,i){var idx=data.bills.indexOf(b);return '<div class="cart-item"><div><b>'+b.billNumber+'</b> • '+money(b.total)+'<br><small>'+new Date(b.date).toLocaleString()+' • '+b.paymentMethod+' • '+b.paymentStatus+'</small></div><div><button class="btn btn-o btn-sm" onclick="reprintBill('+idx+')">Reprint</button> <button class="btn btn-danger btn-sm" onclick="cancelBill('+idx+')">Cancel/Return</button></div></div>';}).join('');
+}
+function reprintBill(i){showReceipt(data.bills[i]);}
+function cancelBill(i){var b=data.bills[i];var reason=prompt('Cancel/return reason for '+b.billNumber+'?');if(!reason)return;b.items.forEach(function(it){var p=findByBarcode(it.barcode);if(p)p.stock=+(p.stock+it.qty).toFixed(3);});b.paymentStatus='cancelled';if(b.paymentMethod==='credit'){var c=null;data.customers.forEach(function(x){if(x.mobile===b.customer)c=x;});if(c)c.credit=Math.max(0,(c.credit||0)-b.total);}save();renderSales();toast('Bill cancelled, stock restored');}
+
+function download(name,content,type){var blob=new Blob([content],{type:type||'text/plain'});var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();}
+function exportCSV(kind){
+ var rows='';
+ if(kind==='products'){rows='barcode,name,category,sellingPrice,purchasePrice,stock\n'+data.products.map(function(p){return [p.barcode,p.name,p.category,p.sellingPrice,p.purchasePrice,p.stock].join(',');}).join('\n');download('products.csv',rows,'text/csv');}
+ else if(kind==='sales'){rows='billNumber,date,total,method,status\n'+data.bills.map(function(b){return [b.billNumber,b.date,b.total,b.paymentMethod,b.paymentStatus].join(',');}).join('\n');download('sales.csv',rows,'text/csv');}
+ else if(kind==='udhaar'){rows='name,mobile,outstanding\n'+data.customers.map(function(c){return [c.name,c.mobile,c.credit||0].join(',');}).join('\n');download('udhaar.csv',rows,'text/csv');}
+}
+function importProductsCSV(input){
+ var f=input.files[0];if(!f)return;var r=new FileReader();
+ r.onload=function(){var lines=String(r.result).split(/\r?\n/).filter(function(l){return l.trim();});lines.slice(1).forEach(function(line){var v=line.split(',');if(v.length>=2)data.products.push({barcode:(v[0]||('BC'+Date.now())).trim(),name:(v[1]||'Product').trim(),category:(v[2]||'Others').trim(),sellingPrice:parseFloat(v[3])||0,purchasePrice:parseFloat(v[4])||0,stock:parseFloat(v[5])||0});});save();toast('Imported');};
+ r.readAsText(f);
+}
+function exportBackup(){data.lastBackup=new Date().toISOString();save(false);download('kirana-pos-backup.json',JSON.stringify(data,null,2),'application/json');$('lastBackup').textContent=new Date(data.lastBackup).toLocaleString();}
+function importBackup(input){var f=input.files[0];if(!f)return;if(!confirm('Replace ALL current data with this backup?'))return;var r=new FileReader();r.onload=function(){try{var obj=JSON.parse(String(r.result));if(!obj.products||!obj.bills)throw new Error('Invalid backup');data=obj;save();applySettings();renderAll();toast('Backup restored');}catch(e){toast('Invalid backup file');}};r.readAsText(f);}
+function resetAll(){if(!confirm('Delete ALL products, bills, customers? This cannot be undone.'))return;localStorage.removeItem(DB_KEY);location.reload();}
+
+function saveSettings(){
+ data.settings.shop=$('s_shop').value;data.settings.address=$('s_addr').value;data.settings.mobile=$('s_mobile').value;data.settings.upi=$('s_upi').value.trim();data.settings.footer=$('s_footer').value;data.settings.currency=$('s_currency').value||'₹';data.settings.gst=parseFloat($('s_gst').value)||0;data.settings.low=parseFloat($('s_low').value)||5;data.settings.cooldown=parseFloat($('s_cooldown').value)||0;data.settings.color=$('s_color').value;data.settings.dark=$('s_dark').checked;data.settings.beep=$('s_beep').checked;data.settings.lang=$('s_lang').value;
+ try{localStorage.setItem(DB_KEY,JSON.stringify(data));}catch(e){}
+ applySettings();renderAllStats();
+}
+function applySettings(){
+ var s=data.settings;document.documentElement.style.setProperty('--primary',s.color||'#2D5A27');
+ document.body.classList.toggle('dark',!!s.dark);
+ $('shopTitle').textContent=s.shop||'Kirana Shop';
+ if(document.activeElement!==$('s_shop'))$('s_shop').value=s.shop||'';
+ $('s_addr').value=s.address||'';if(document.activeElement!==$('s_addr'))$('s_addr').value=s.address||'';
+ $('s_mobile').value=s.mobile||'';$('s_upi').value=s.upi||'';$('s_footer').value=s.footer||'';$('s_currency').value=s.currency||'₹';$('s_gst').value=s.gst||0;$('s_low').value=s.low||5;$('s_cooldown').value=(s.cooldown!==undefined?s.cooldown:1);$('s_color').value=s.color||'#2D5A27';$('s_dark').checked=!!s.dark;$('s_beep').checked=s.beep!==false;$('s_lang').value=s.lang||'en';
+ $('lastBackup').textContent=data.lastBackup?new Date(data.lastBackup).toLocaleString():'Never';
+ applyLang();
+}
+function renderAll(){renderProducts();renderCart();renderProductTable();renderCustomers();renderAllStats();showHeld();}
+
+load();renderAll();
+</script>
+</body>
+</html>
